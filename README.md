@@ -53,7 +53,22 @@ adb -s ID_DEL_DISPOSITIVO shell cmd appops write-settings
 
 Se comprobó con la tecla Inicio enviada por ADB desde Ajustes que la redirección abre la pantalla principal de Isla. Después, **Volver a Google TV** pausó la redirección y la misma tecla volvió a dejar Google TV en pantalla. Quedan por comprobar un reinicio completo con esta versión y los botones físicos del mando.
 
-El perfil G10 de referencia coincide con 16 paquetes instalados en esta unidad. La limpieza de esos paquetes queda pendiente de revisión individual con el propietario.
+El perfil G10 de referencia coincide con 16 paquetes instalados en esta unidad. El propietario autorizó desactivar únicamente las dos apps de exhibición.
+
+## Demos de exhibición desactivadas
+
+En el usuario principal de esta TCL quedaron desactivadas **T-Exhibition** (`com.tcl.exhibit`) y **Modo de Mostrar** (`com.tcl.esticker`). Ambas estaban en el estado de fábrica antes del cambio. Se comparó la lista de paquetes desactivados antes y después y solo se añadieron estas dos apps.
+
+Para revertir el cambio, conecta ADB y ejecuta desde esta carpeta:
+
+```powershell
+adb devices -l
+.\tools\Restaurar-DemosTcl.ps1 -Dispositivo ID_DEL_DISPOSITIVO
+```
+
+El script valida la versión de la TCL y devuelve ambas apps a su estado de fábrica. Con `-Verificar` solo consulta su estado. La restauración se probó en esta TV antes de volver a desactivar ambas demos.
+
+Después del cambio se comprobó que Isla abre, que se puede volver a Google TV y que responden Inicio, Entradas, Ajustes y los accesos de Netflix y Prime Video con teclas enviadas por ADB. El propietario probó el botón físico de YouTube y el registro de la TV confirmó que la app se abrió.
 
 ## Compatibilidad y alcance de la prueba
 
