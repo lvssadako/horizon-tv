@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.os.Bundle
 import android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS
 import android.provider.Settings.ACTION_HOME_SETTINGS
+import android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
 import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -77,10 +79,14 @@ class MainActivity : ComponentActivity() {
     private var redirectServiceEnabled by mutableStateOf(false)
     private var homeRequests by mutableIntStateOf(0)
     private var appLoad: Job? = null
+    private lateinit var mediaMonitor: MediaMonitor
+    private var mediaStatus by mutableStateOf(MediaStatus())
+    private var mediaSampling: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         data = LauncherData(applicationContext)
+        mediaMonitor = MediaMonitor(applicationContext) { mediaStatus = it }
         settings = data.read()
         redirectHome = data.redirectHome
         if (intent.action == ACTION_SHOW_ISLA_HOME) homeRequests++
@@ -161,9 +167,30 @@ class MainActivity : ComponentActivity() {
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                         )
                     },
+                    mediaStatus = mediaStatus,
+                    onMediaCommand = mediaMonitor::send,
+                    openMediaSettings = {
+                        openSystemScreen(Intent(ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    },
                 )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        mediaSampling = lifecycleScope.launch {
+            while (true) {
+                mediaMonitor.sample()
+                delay(1_200)
+            }
+        }
+    }
+
+    override fun onStop() {
+        mediaSampling?.cancel()
+        mediaMonitor.stop()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -230,6 +257,9 @@ private fun Launcher(
     openAccessibility: () -> Unit,
     openHomeSettings: () -> Unit,
     returnToGoogleTv: () -> Unit,
+    mediaStatus: MediaStatus,
+    onMediaCommand: (android.media.session.MediaSession.Token, MediaCommand) -> Unit,
+    openMediaSettings: () -> Unit,
 ) {
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     var island by rememberSaveable { mutableStateOf(Island.COMPACT) }
@@ -275,6 +305,9 @@ private fun Launcher(
         remaining == 0L -> "Tiempo cumplido"
         else -> String.format(Locale.ROOT, "%02d:%02d", remaining / 60, remaining % 60)
     }
+    val playing = mediaStatus.session
+    val mediaTitle = playing?.title ?: playing?.source
+        ?: "Audio en reproducción".takeIf { mediaStatus.audioActive }
 
     Box(
         Modifier.fillMaxSize().background(
@@ -329,9 +362,11 @@ private fun Launcher(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Control(
-                                    if (island == Island.HIDDEN) "Mostrar isla" else timerLabel,
-                                    Modifier.focusRequester(timerFocus),
+                                IslandButton(
+                                    label = if (island == Island.HIDDEN) "Mostrar isla" else mediaTitle ?: timerLabel,
+                                    media = playing.takeUnless { island == Island.HIDDEN || island == Island.EXPANDED },
+                                    audioActive = island != Island.HIDDEN && mediaStatus.audioActive,
+                                    modifier = Modifier.focusRequester(timerFocus),
                                 ) {
                                     island = when (island) {
                                         Island.HIDDEN -> Island.COMPACT
@@ -345,22 +380,33 @@ private fun Launcher(
                                         timerFocus.requestFocus()
                                     }
                                 }
+                                if (mediaTitle != null && settings.timerEndMs != 0L && island != Island.HIDDEN) {
+                                    Text(timerLabel, Modifier.align(Alignment.CenterVertically), color = accent)
+                                }
                             }
                             AnimatedVisibility(island == Island.EXPANDED) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    for (minutes in listOf(1, 5, 15, 30)) {
-                                        Control("$minutes min") {
-                                            val started = System.currentTimeMillis()
-                                            now = started
-                                            onSettings(settings.copy(timerEndMs = started + minutes * 60_000L))
-                                            island = Island.COMPACT
-                                            timerFocus.requestFocus()
-                                        }
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (playing != null) {
+                                        MediaDetails(playing, accent) { onMediaCommand(playing.token, it) }
+                                    } else if (!mediaStatus.accessGranted) {
+                                        Control("Activar acceso multimedia", onClick = openMediaSettings)
                                     }
-                                    if (settings.timerEndMs != 0L) {
-                                        Control(if (remaining > 0) "Cancelar" else "Listo") {
-                                            onSettings(settings.copy(timerEndMs = 0))
-                                            timerFocus.requestFocus()
+                                    if (mediaTitle != null) Text("Temporizador", color = muted)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        for (minutes in listOf(1, 5, 15, 30)) {
+                                            Control("$minutes min") {
+                                                val started = System.currentTimeMillis()
+                                                now = started
+                                                onSettings(settings.copy(timerEndMs = started + minutes * 60_000L))
+                                                island = Island.COMPACT
+                                                timerFocus.requestFocus()
+                                            }
+                                        }
+                                        if (settings.timerEndMs != 0L) {
+                                            Control(if (remaining > 0) "Cancelar" else "Listo") {
+                                                onSettings(settings.copy(timerEndMs = 0))
+                                                timerFocus.requestFocus()
+                                            }
                                         }
                                     }
                                 }
@@ -440,6 +486,7 @@ private fun Launcher(
                         Control("Elegir fondo") { chooseWallpaper() }
                         Control("Quitar fondo", enabled = wallpaper != null) { clearWallpaper() }
                     }
+                    Control("Acceso multimedia", onClick = openMediaSettings)
                 }
                 Page.HOME_BUTTON -> Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     Text(
@@ -467,6 +514,98 @@ private fun Launcher(
 
 private fun List<String>.move(index: Int, delta: Int): List<String> = toMutableList().apply {
     add(index + delta, removeAt(index))
+}
+
+@Composable
+private fun IslandButton(
+    label: String,
+    media: NowPlaying?,
+    audioActive: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        colors = controlColors(),
+        scale = ButtonDefaults.scale(focusedScale = 1.03f),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (media != null) {
+                MediaArtwork(media.artwork, 28)
+            } else if (audioActive) {
+                Text("♪")
+            }
+            Column(Modifier.widthIn(max = 320.dp)) {
+                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (media != null) {
+                    Text(
+                        if (!media.playing) "En pausa · ${media.source}" else media.artist ?: media.source,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaDetails(media: NowPlaying, accent: Color, onCommand: (MediaCommand) -> Unit) {
+    Column(
+        Modifier.widthIn(max = 580.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MediaArtwork(media.artwork, 56)
+            Column {
+                Text(
+                    "${media.source} · ${if (media.playing) "En reproducción" else "En pausa"}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = accent,
+                )
+                Text(
+                    media.title ?: "Sin título disponible",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color(0xFFF2F7F7),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                media.artist?.let {
+                    Text(it, color = Color(0xFFBAC9CD), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        if (media.commands.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (command in media.commands) {
+                    Control(command.label) { onCommand(command) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaArtwork(artwork: Bitmap?, edge: Int) {
+    Box(
+        Modifier.size(edge.dp).background(Color(0xFF233541), RoundedCornerShape(6.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (artwork != null) {
+            Image(artwork.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else {
+            Text("♪", color = Color(0xFFF2F7F7))
+        }
+    }
 }
 
 @Composable

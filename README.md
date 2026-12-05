@@ -34,11 +34,19 @@ Usa como `ID_DEL_DISPOSITIVO` el valor mostrado por `adb devices -l`. También p
 ## Usar el mando
 
 - **Editar favoritos** permite seleccionar una app, añadirla, quitarla o moverla. Los cambios se guardan al momento.
-- **Temporizador** abre la isla y muestra las duraciones. **Ocultar isla** la repliega. Si el tiempo se acaba fuera de Isla, el aviso aparece cuando vuelves.
+- Pulsa **OK** en la isla para ver los controles multimedia y el temporizador. **Ocultar isla** la repliega. Si el tiempo se acaba fuera de Isla, el aviso aparece cuando vuelves.
 - **Apariencia** permite elegir tema, tamaño de tarjeta y una imagen privada mediante el selector de archivos de la TV, si está disponible.
 - **Atrás** vuelve a la pantalla principal de Isla desde sus ajustes.
 - **Botón Inicio → Activar redirección** abre Accesibilidad. En **Servicios**, habilita **Isla · Botón Inicio**. Si el servicio ya está habilitado, la redirección se reanuda desde Isla.
 - **Botón Inicio → Volver a Google TV** pausa la redirección y abre el inicio de Google TV. Puedes quitar el acceso del servicio desde **Botón Inicio → Accesibilidad** y restaurar el rol de Inicio desde **Botón Inicio → App predeterminada**.
+
+## Spotify y audio local
+
+En **Apariencia → Acceso multimedia**, habilita **Isla · Multimedia**. Android muestra este permiso como acceso a notificaciones. Isla lo usa para consultar las sesiones multimedia y configura el servicio para excluir las notificaciones. Puedes revocarlo desde la misma pantalla.
+
+Con Spotify reproduciendo en la TV, abre Isla. En modo compacto muestra título, artista y portada cuando la sesión los publica. Al expandirla, aparecen los controles admitidos por la sesión. Si Android indica que hay audio multimedia activo y falta una sesión de reproducción accesible, la isla muestra **Audio en reproducción**, incluso sin el permiso multimedia. La detección funciona dentro de Isla y se limita al audio multimedia que Android reporta. Las entradas HDMI, el reconocimiento de canciones por sonido y la superposición sobre otras apps quedan fuera de esta prueba.
+
+En la TCL se verificó la portada, el título, el artista, el cambio de canción y la pausa y reanudación de Spotify con teclas del mando enviadas por ADB. Una señal local de prueba sin sesión activó el aviso de audio. Al terminar la prueba se retiró la app de prueba y se reanudó Spotify.
 
 ## Redirección de Inicio en TCL
 
@@ -82,6 +90,6 @@ Después del cambio se comprobó que Isla abre, que se puede volver a Google TV 
 - La consulta de Inicio devolvió a Google TV con prioridad 2 e Isla con prioridad 0. Android limita a 0 la prioridad de las apps sin privilegios. [Documentación de filtros de Android](https://developer.android.com/guide/topics/manifest/intent-filter-element#priority).
 - Tras reiniciar y volver a conectar la depuración inalámbrica, Isla seguía seleccionada en Android y la tecla Inicio seguía abriendo Google TV.
 - Se restauró **Google TV** desde el selector de apps de Inicio. La consulta de Inicio confirmó el cambio y la tecla Inicio volvió a abrir Google TV desde Configuración.
-- Quedan para etapas posteriores las sesiones multimedia, la isla flotante, la exportación e importación y la APK personal de distribución.
+- Quedan para etapas posteriores la isla flotante, la exportación e importación y la APK personal de distribución.
 
 Referencias oficiales: [ADB y depuración inalámbrica](https://developer.android.com/tools/adb), [compatibilidad del plugin de Android](https://developer.android.com/build/releases/agp-8-13-0-release-notes) y [Compose en TV](https://developer.android.com/training/tv/playback/compose).
