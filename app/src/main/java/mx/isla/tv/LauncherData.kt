@@ -52,6 +52,7 @@ internal data class Settings(
     val palette: Palette = Palette.LAGO,
     val largeCards: Boolean = false,
     val timerEndMs: Long = 0,
+    val transparentIsland: Boolean = false,
 )
 
 internal class LauncherData(private val context: Context) {
@@ -73,6 +74,7 @@ internal class LauncherData(private val context: Context) {
             } ?: Palette.LAGO,
             largeCards = preferences.getBoolean("largeCards", false),
             timerEndMs = preferences.getLong("timerEndMs", 0),
+            transparentIsland = preferences.getBoolean("transparentIsland", false),
         )
     }
 
@@ -82,6 +84,7 @@ internal class LauncherData(private val context: Context) {
             .putString("palette", settings.palette.name)
             .putBoolean("largeCards", settings.largeCards)
             .putLong("timerEndMs", settings.timerEndMs)
+            .putBoolean("transparentIsland", settings.transparentIsland)
             .apply()
     }
 

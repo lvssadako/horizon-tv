@@ -17,6 +17,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -60,6 +61,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
+import androidx.tv.material3.Border
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
@@ -357,7 +359,10 @@ private fun Launcher(
                         Column(
                             Modifier
                                 .animateContentSize()
-                                .background(Color(0xDB060B10), RoundedCornerShape(22.dp))
+                                .background(
+                                    if (settings.transparentIsland) Color.Transparent else Color(0xDB060B10),
+                                    RoundedCornerShape(22.dp),
+                                )
                                 .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -366,6 +371,7 @@ private fun Launcher(
                                     label = if (island == Island.HIDDEN) "Mostrar isla" else mediaTitle ?: timerLabel,
                                     media = playing.takeUnless { island == Island.HIDDEN || island == Island.EXPANDED },
                                     audioActive = island != Island.HIDDEN && mediaStatus.audioActive,
+                                    transparent = settings.transparentIsland,
                                     modifier = Modifier.focusRequester(timerFocus),
                                 ) {
                                     island = when (island) {
@@ -375,7 +381,7 @@ private fun Launcher(
                                     }
                                 }
                                 if (island != Island.HIDDEN) {
-                                    Control("Ocultar isla") {
+                                    Control("Ocultar isla", transparent = settings.transparentIsland) {
                                         island = Island.HIDDEN
                                         timerFocus.requestFocus()
                                     }
@@ -387,14 +393,20 @@ private fun Launcher(
                             AnimatedVisibility(island == Island.EXPANDED) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (playing != null) {
-                                        MediaDetails(playing, accent) { onMediaCommand(playing.token, it) }
+                                        MediaDetails(playing, accent, settings.transparentIsland) {
+                                            onMediaCommand(playing.token, it)
+                                        }
                                     } else if (!mediaStatus.accessGranted) {
-                                        Control("Activar acceso multimedia", onClick = openMediaSettings)
+                                        Control(
+                                            "Activar acceso multimedia",
+                                            transparent = settings.transparentIsland,
+                                            onClick = openMediaSettings,
+                                        )
                                     }
                                     if (mediaTitle != null) Text("Temporizador", color = muted)
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         for (minutes in listOf(1, 5, 15, 30)) {
-                                            Control("$minutes min") {
+                                            Control("$minutes min", transparent = settings.transparentIsland) {
                                                 val started = System.currentTimeMillis()
                                                 now = started
                                                 onSettings(settings.copy(timerEndMs = started + minutes * 60_000L))
@@ -403,7 +415,10 @@ private fun Launcher(
                                             }
                                         }
                                         if (settings.timerEndMs != 0L) {
-                                            Control(if (remaining > 0) "Cancelar" else "Listo") {
+                                            Control(
+                                                if (remaining > 0) "Cancelar" else "Listo",
+                                                transparent = settings.transparentIsland,
+                                            ) {
                                                 onSettings(settings.copy(timerEndMs = 0))
                                                 timerFocus.requestFocus()
                                             }
@@ -482,6 +497,9 @@ private fun Launcher(
                     Control(if (settings.largeCards) "Usar tarjetas medianas" else "Usar tarjetas grandes") {
                         onSettings(settings.copy(largeCards = !settings.largeCards))
                     }
+                    Control(if (settings.transparentIsland) "Usar isla opaca" else "Usar isla transparente") {
+                        onSettings(settings.copy(transparentIsland = !settings.transparentIsland))
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Control("Elegir fondo") { chooseWallpaper() }
                         Control("Quitar fondo", enabled = wallpaper != null) { clearWallpaper() }
@@ -521,13 +539,15 @@ private fun IslandButton(
     label: String,
     media: NowPlaying?,
     audioActive: Boolean,
+    transparent: Boolean,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
     Button(
         onClick = onClick,
         modifier = modifier,
-        colors = controlColors(),
+        colors = controlColors(transparent),
+        border = controlBorder(transparent),
         scale = ButtonDefaults.scale(focusedScale = 1.03f),
     ) {
         Row(
@@ -535,7 +555,7 @@ private fun IslandButton(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (media != null) {
-                MediaArtwork(media.artwork, 28)
+                MediaArtwork(media.artwork, 28, transparent)
             } else if (audioActive) {
                 Text("♪")
             }
@@ -555,7 +575,12 @@ private fun IslandButton(
 }
 
 @Composable
-private fun MediaDetails(media: NowPlaying, accent: Color, onCommand: (MediaCommand) -> Unit) {
+private fun MediaDetails(
+    media: NowPlaying,
+    accent: Color,
+    transparent: Boolean,
+    onCommand: (MediaCommand) -> Unit,
+) {
     Column(
         Modifier.widthIn(max = 580.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -565,7 +590,7 @@ private fun MediaDetails(media: NowPlaying, accent: Color, onCommand: (MediaComm
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MediaArtwork(media.artwork, 56)
+            MediaArtwork(media.artwork, 56, transparent)
             Column {
                 Text(
                     "${media.source} · ${if (media.playing) "En reproducción" else "En pausa"}",
@@ -587,7 +612,7 @@ private fun MediaDetails(media: NowPlaying, accent: Color, onCommand: (MediaComm
         if (media.commands.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (command in media.commands) {
-                    Control(command.label) { onCommand(command) }
+                    Control(command.label, transparent = transparent) { onCommand(command) }
                 }
             }
         }
@@ -595,9 +620,12 @@ private fun MediaDetails(media: NowPlaying, accent: Color, onCommand: (MediaComm
 }
 
 @Composable
-private fun MediaArtwork(artwork: Bitmap?, edge: Int) {
+private fun MediaArtwork(artwork: Bitmap?, edge: Int, transparent: Boolean) {
     Box(
-        Modifier.size(edge.dp).background(Color(0xFF233541), RoundedCornerShape(6.dp)),
+        Modifier.size(edge.dp).background(
+            if (transparent) Color.Transparent else Color(0xFF233541),
+            RoundedCornerShape(6.dp),
+        ),
         contentAlignment = Alignment.Center,
     ) {
         if (artwork != null) {
@@ -654,13 +682,15 @@ private fun Control(
     label: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    transparent: Boolean = false,
     onClick: () -> Unit,
 ) {
     Button(
         onClick = onClick,
         modifier = modifier.focusProperties { canFocus = enabled },
         enabled = enabled,
-        colors = controlColors(),
+        colors = controlColors(transparent),
+        border = controlBorder(transparent),
         scale = ButtonDefaults.scale(focusedScale = 1.03f),
     ) {
         Text(label)
@@ -668,9 +698,19 @@ private fun Control(
 }
 
 @Composable
-private fun controlColors() = ButtonDefaults.colors(
-    containerColor = Color(0xFF233541),
+private fun controlColors(transparent: Boolean = false) = ButtonDefaults.colors(
+    containerColor = if (transparent) Color.Transparent else Color(0xFF233541),
     contentColor = Color(0xFFF2F7F7),
-    focusedContainerColor = MaterialTheme.colorScheme.primary,
-    focusedContentColor = Color(0xFF091915),
+    focusedContainerColor = if (transparent) Color.Transparent else MaterialTheme.colorScheme.primary,
+    focusedContentColor = if (transparent) MaterialTheme.colorScheme.primary else Color(0xFF091915),
 )
+
+@Composable
+private fun controlBorder(transparent: Boolean) = if (transparent) {
+    ButtonDefaults.border(
+        border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.4f))),
+        focusedBorder = Border(BorderStroke(2.dp, MaterialTheme.colorScheme.primary)),
+    )
+} else {
+    ButtonDefaults.border()
+}

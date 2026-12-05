@@ -36,6 +36,7 @@ Usa como `ID_DEL_DISPOSITIVO` el valor mostrado por `adb devices -l`. También p
 - **Editar favoritos** permite seleccionar una app, añadirla, quitarla o moverla. Los cambios se guardan al momento.
 - Pulsa **OK** en la isla para ver los controles multimedia y el temporizador. **Ocultar isla** la repliega. Si el tiempo se acaba fuera de Isla, el aviso aparece cuando vuelves.
 - **Apariencia** permite elegir tema, tamaño de tarjeta y una imagen privada mediante el selector de archivos de la TV, si está disponible.
+- **Apariencia → Usar isla transparente** quita el relleno de la isla y de sus botones, conservando el borde de foco, el texto y la portada. **Usar isla opaca** recupera el estilo original. La elección se guarda al cerrar Isla.
 - **Atrás** vuelve a la pantalla principal de Isla desde sus ajustes.
 - **Botón Inicio → Activar redirección** abre Accesibilidad. En **Servicios**, habilita **Isla · Botón Inicio**. Si el servicio ya está habilitado, la redirección se reanuda desde Isla.
 - **Botón Inicio → Volver a Google TV** pausa la redirección y abre el inicio de Google TV. Puedes quitar el acceso del servicio desde **Botón Inicio → Accesibilidad** y restaurar el rol de Inicio desde **Botón Inicio → App predeterminada**.
