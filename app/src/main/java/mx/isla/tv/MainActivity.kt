@@ -1,0 +1,452 @@
+package mx.isla.tv
+
+import android.content.ActivityNotFoundException
+import android.graphics.Bitmap
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import androidx.tv.material3.darkColorScheme
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+    private lateinit var data: LauncherData
+    private var apps by mutableStateOf<List<TvApp>?>(null)
+    private var settings by mutableStateOf(Settings())
+    private var backgroundImage by mutableStateOf<Bitmap?>(null)
+    private var appLoad: Job? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        data = LauncherData(applicationContext)
+        settings = data.read()
+        lifecycleScope.launch {
+            backgroundImage = withContext(Dispatchers.IO) { data.readWallpaper() }
+        }
+        setContent {
+            val scope = rememberCoroutineScope()
+            var savingWallpaper by remember { mutableStateOf(false) }
+            val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                if (uri != null) {
+                    savingWallpaper = true
+                    scope.launch {
+                        try {
+                            backgroundImage = withContext(Dispatchers.IO) { data.saveWallpaper(uri) }
+                        } catch (_: IllegalArgumentException) {
+                            notify("No se pudo leer esa imagen")
+                        } catch (_: java.io.IOException) {
+                            notify("No se pudo guardar el fondo")
+                        } catch (_: SecurityException) {
+                            notify("No se pudo abrir esa imagen")
+                        } finally {
+                            savingWallpaper = false
+                        }
+                    }
+                }
+            }
+            MaterialTheme(colorScheme = darkColorScheme(primary = settings.palette.accent)) {
+                Launcher(
+                    apps = apps,
+                    settings = settings,
+                    wallpaper = backgroundImage,
+                    onSettings = {
+                        settings = it
+                        data.save(it)
+                    },
+                    openApp = { app ->
+                        try {
+                            startActivity(app.launchIntent())
+                        } catch (_: ActivityNotFoundException) {
+                            notify("La aplicación ya no está disponible")
+                            refreshApps()
+                        } catch (_: SecurityException) {
+                            notify("La TV no permite abrir esta aplicación")
+                        }
+                    },
+                    chooseWallpaper = {
+                        if (!savingWallpaper) {
+                            try {
+                                picker.launch("image/*")
+                            } catch (_: ActivityNotFoundException) {
+                                notify("Esta TV no tiene un selector de archivos")
+                            }
+                        }
+                    },
+                    clearWallpaper = {
+                        if (!savingWallpaper) {
+                            data.clearWallpaper()
+                            backgroundImage = null
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshApps()
+    }
+
+    private fun refreshApps() {
+        appLoad?.cancel()
+        appLoad = lifecycleScope.launch {
+            val installed = withContext(Dispatchers.IO) { tvApps(applicationContext) }
+            if (apps?.map(TvApp::id) != installed.map(TvApp::id) ||
+                apps?.map(TvApp::label) != installed.map(TvApp::label)
+            ) {
+                apps = installed
+            }
+        }
+    }
+
+    private fun notify(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+}
+
+private enum class Page { HOME, FAVORITES, APPEARANCE }
+private enum class Island { COMPACT, EXPANDED, HIDDEN }
+
+@Composable
+private fun Launcher(
+    apps: List<TvApp>?,
+    settings: Settings,
+    wallpaper: Bitmap?,
+    onSettings: (Settings) -> Unit,
+    openApp: (TvApp) -> Unit,
+    chooseWallpaper: () -> Unit,
+    clearWallpaper: () -> Unit,
+) {
+    var page by rememberSaveable { mutableStateOf(Page.HOME) }
+    var island by rememberSaveable { mutableStateOf(Island.COMPACT) }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var active by remember { mutableStateOf(false) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LifecycleStartEffect(Unit) {
+        now = System.currentTimeMillis()
+        active = true
+        onStopOrDispose { active = false }
+    }
+    LaunchedEffect(active, settings.timerEndMs) {
+        now = System.currentTimeMillis()
+        while (active && settings.timerEndMs > now) {
+            delay((settings.timerEndMs - now).coerceAtMost(1000))
+            now = System.currentTimeMillis()
+        }
+    }
+
+    BackHandler(page != Page.HOME || island == Island.EXPANDED) {
+        when {
+            page != Page.HOME -> page = Page.HOME
+            island == Island.EXPANDED -> island = Island.COMPACT
+        }
+    }
+    val accent = settings.palette.accent
+    val text = Color(0xFFF2F7F7)
+    val muted = Color(0xFFBAC9CD)
+    val byId = remember(apps) { apps.orEmpty().associateBy(TvApp::id) }
+    val favorites = settings.favorites.mapNotNull(byId::get)
+    val otherApps = apps.orEmpty().filter { it.id !in settings.favorites }
+    val primaryFocus = remember(page) { FocusRequester() }
+    val timerFocus = remember(page) { FocusRequester() }
+    val remaining = ((settings.timerEndMs - now + 999) / 1000).coerceAtLeast(0)
+    val timerLabel = when {
+        settings.timerEndMs == 0L -> "Temporizador"
+        remaining == 0L -> "Tiempo cumplido"
+        else -> String.format(Locale.ROOT, "%02d:%02d", remaining / 60, remaining % 60)
+    }
+
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.linearGradient(listOf(settings.palette.background, Color(0xFF080E15))),
+        ),
+    ) {
+        if (wallpaper != null) {
+            Image(wallpaper.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(Color(0xCB080E15)))
+        }
+        // Keep the initial focus target composed even when the app catalog is still loading.
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    when (page) {
+                        Page.HOME -> "Isla"
+                        Page.FAVORITES -> "Editar favoritos"
+                        Page.APPEARANCE -> "Apariencia"
+                    },
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.displaySmall,
+                    color = text,
+                )
+                if (page == Page.HOME) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Control("Editar favoritos", Modifier.focusRequester(primaryFocus)) {
+                            page = Page.FAVORITES
+                        }
+                        Control("Apariencia") { page = Page.APPEARANCE }
+                    }
+                } else {
+                    Control("Volver", Modifier.focusRequester(primaryFocus)) { page = Page.HOME }
+                }
+            }
+
+            when (page) {
+                Page.HOME -> LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp),
+                ) {
+                    item("island") {
+                        Column(
+                            Modifier
+                                .animateContentSize()
+                                .background(Color(0xDB060B10), RoundedCornerShape(22.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Control(
+                                    if (island == Island.HIDDEN) "Mostrar isla" else timerLabel,
+                                    Modifier.focusRequester(timerFocus),
+                                ) {
+                                    island = when (island) {
+                                        Island.HIDDEN -> Island.COMPACT
+                                        Island.COMPACT -> Island.EXPANDED
+                                        Island.EXPANDED -> Island.COMPACT
+                                    }
+                                }
+                                if (island != Island.HIDDEN) {
+                                    Control("Ocultar isla") {
+                                        island = Island.HIDDEN
+                                        timerFocus.requestFocus()
+                                    }
+                                }
+                            }
+                            AnimatedVisibility(island == Island.EXPANDED) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    for (minutes in listOf(1, 5, 15, 30)) {
+                                        Control("$minutes min") {
+                                            val started = System.currentTimeMillis()
+                                            now = started
+                                            onSettings(settings.copy(timerEndMs = started + minutes * 60_000L))
+                                            island = Island.COMPACT
+                                            timerFocus.requestFocus()
+                                        }
+                                    }
+                                    if (settings.timerEndMs != 0L) {
+                                        Control(if (remaining > 0) "Cancelar" else "Listo") {
+                                            onSettings(settings.copy(timerEndMs = 0))
+                                            timerFocus.requestFocus()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (island == Island.HIDDEN && settings.timerEndMs != 0L && remaining == 0L) {
+                        item("notice") { Text("Tiempo cumplido", color = accent) }
+                    }
+                    item("favorites") {
+                        AppShelf("Favoritos", favorites, settings.largeCards, openApp) {
+                            Text("Añade accesos desde Editar favoritos.", color = muted)
+                        }
+                    }
+                    item("catalog") {
+                        AppShelf("Aplicaciones", otherApps, settings.largeCards, openApp) {
+                            Text(
+                                when {
+                                    apps == null -> "Buscando aplicaciones…"
+                                    apps.isEmpty() -> "No hay aplicaciones de TV disponibles."
+                                    else -> "Todas tus aplicaciones están en Favoritos."
+                                },
+                                color = muted,
+                            )
+                        }
+                    }
+                }
+                Page.FAVORITES -> {
+                    val selected = byId[selectedId]
+                    val position = settings.favorites.indexOf(selectedId)
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        AppShelf("Selecciona una aplicación", apps.orEmpty(), false, {
+                            selectedId = it.id
+                        }) {
+                            Text("No hay aplicaciones disponibles.", color = muted)
+                        }
+                        if (selected != null) {
+                            val favoriteAction = remember { FocusRequester() }
+                            Text(selected.label, style = MaterialTheme.typography.titleLarge, color = accent)
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Control(
+                                    if (position < 0) "Añadir a favoritos" else "Quitar de favoritos",
+                                    Modifier.focusRequester(favoriteAction),
+                                ) {
+                                    val ids = if (position < 0) settings.favorites + selected.id
+                                    else settings.favorites - selected.id
+                                    onSettings(settings.copy(favorites = ids))
+                                }
+                                Control("Mover antes", enabled = position > 0) {
+                                    onSettings(settings.copy(favorites = settings.favorites.move(position, -1)))
+                                }
+                                Control("Mover después", enabled = position in 0 until settings.favorites.lastIndex) {
+                                    onSettings(settings.copy(favorites = settings.favorites.move(position, 1)))
+                                }
+                            }
+                            LaunchedEffect(selectedId) { favoriteAction.requestFocus() }
+                        }
+                        Text(
+                            favorites.joinToString("  ·  ") { it.label }.ifEmpty { "Aún no tienes favoritos." },
+                            color = muted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Page.APPEARANCE -> Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Text("Tema · ${settings.palette.label}", color = text)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        for (palette in Palette.entries) {
+                            Control(palette.label) { onSettings(settings.copy(palette = palette)) }
+                        }
+                    }
+                    Control(if (settings.largeCards) "Usar tarjetas medianas" else "Usar tarjetas grandes") {
+                        onSettings(settings.copy(largeCards = !settings.largeCards))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Control("Elegir fondo") { chooseWallpaper() }
+                        Control("Quitar fondo", enabled = wallpaper != null) { clearWallpaper() }
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(page) {
+        if (page == Page.HOME) timerFocus.requestFocus()
+        else primaryFocus.requestFocus()
+    }
+}
+
+private fun List<String>.move(index: Int, delta: Int): List<String> = toMutableList().apply {
+    add(index + delta, removeAt(index))
+}
+
+@Composable
+private fun AppShelf(
+    title: String,
+    apps: List<TvApp>,
+    large: Boolean,
+    onClick: (TvApp) -> Unit,
+    empty: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleLarge, color = Color(0xFFF2F7F7))
+        if (apps.isEmpty()) {
+            empty()
+        } else {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+            ) {
+                items(apps, key = TvApp::id) { app ->
+                    Button(
+                        onClick = { onClick(app) },
+                        modifier = Modifier.width(if (large) 172.dp else 134.dp)
+                            .heightIn(min = if (large) 126.dp else 96.dp),
+                        shape = ButtonDefaults.shape(shape = RoundedCornerShape(18.dp)),
+                        colors = controlColors(),
+                        scale = ButtonDefaults.scale(focusedScale = 1.03f),
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Image(app.icon.asImageBitmap(), null, Modifier.size(if (large) 52.dp else 38.dp))
+                            Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Control(
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.focusProperties { canFocus = enabled },
+        enabled = enabled,
+        colors = controlColors(),
+        scale = ButtonDefaults.scale(focusedScale = 1.03f),
+    ) {
+        Text(label)
+    }
+}
+
+@Composable
+private fun controlColors() = ButtonDefaults.colors(
+    containerColor = Color(0xFF233541),
+    contentColor = Color(0xFFF2F7F7),
+    focusedContainerColor = MaterialTheme.colorScheme.primary,
+    focusedContentColor = Color(0xFF091915),
+)
