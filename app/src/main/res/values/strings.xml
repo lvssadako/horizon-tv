@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Isla</string>
+    <string name="home_redirect_label">Isla · Botón Inicio</string>
+    <string name="home_redirect_description">Abre Isla cuando aparece la pantalla principal de Google TV. El servicio no lee el contenido de la pantalla ni captura las teclas del mando.</string>
 </resources>

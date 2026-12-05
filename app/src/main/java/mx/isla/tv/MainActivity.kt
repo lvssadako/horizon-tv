@@ -1,10 +1,13 @@
 package mx.isla.tv
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS
 import android.provider.Settings.ACTION_HOME_SETTINGS
+import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -33,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,12 +73,17 @@ class MainActivity : ComponentActivity() {
     private var apps by mutableStateOf<List<TvApp>?>(null)
     private var settings by mutableStateOf(Settings())
     private var backgroundImage by mutableStateOf<Bitmap?>(null)
+    private var redirectHome by mutableStateOf(false)
+    private var redirectServiceEnabled by mutableStateOf(false)
+    private var homeRequests by mutableIntStateOf(0)
     private var appLoad: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         data = LauncherData(applicationContext)
         settings = data.read()
+        redirectHome = data.redirectHome
+        if (intent.action == ACTION_SHOW_ISLA_HOME) homeRequests++
         lifecycleScope.launch {
             backgroundImage = withContext(Dispatchers.IO) { data.readWallpaper() }
         }
@@ -133,14 +142,24 @@ class MainActivity : ComponentActivity() {
                             backgroundImage = null
                         }
                     },
-                    openHomeSettings = {
-                        try {
-                            startActivity(Intent(ACTION_HOME_SETTINGS))
-                        } catch (_: ActivityNotFoundException) {
-                            notify("Esta TV no ofrece un selector de Inicio")
-                        } catch (_: SecurityException) {
-                            notify("La TV no permite abrir el selector de Inicio")
+                    redirectActive = redirectHome && redirectServiceEnabled,
+                    homeRequests = homeRequests,
+                    enableRedirect = {
+                        setHomeRedirect(true)
+                        if (!redirectServiceEnabled) {
+                            openSystemScreen(Intent(ACTION_ACCESSIBILITY_SETTINGS))
                         }
+                    },
+                    openAccessibility = { openSystemScreen(Intent(ACTION_ACCESSIBILITY_SETTINGS)) },
+                    openHomeSettings = { openSystemScreen(Intent(ACTION_HOME_SETTINGS)) },
+                    returnToGoogleTv = {
+                        setHomeRedirect(false)
+                        openSystemScreen(
+                            Intent(Intent.ACTION_MAIN)
+                                .addCategory(Intent.CATEGORY_HOME)
+                                .setPackage(GOOGLE_TV_PACKAGE)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
                     },
                 )
             }
@@ -149,7 +168,33 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        redirectServiceEnabled = getSystemService(AccessibilityManager::class.java)
+            .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            .any {
+                it.resolveInfo.serviceInfo.packageName == packageName &&
+                    it.resolveInfo.serviceInfo.name == HomeRedirectService::class.java.name
+            }
         refreshApps()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == ACTION_SHOW_ISLA_HOME) homeRequests++
+    }
+
+    private fun setHomeRedirect(enabled: Boolean) {
+        data.redirectHome = enabled
+        redirectHome = enabled
+    }
+
+    private fun openSystemScreen(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            notify("Esta pantalla no está disponible en la TV")
+        } catch (_: SecurityException) {
+            notify("La TV no permite abrir esta pantalla")
+        }
     }
 
     private fun refreshApps() {
@@ -167,7 +212,7 @@ class MainActivity : ComponentActivity() {
     private fun notify(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 }
 
-private enum class Page { HOME, FAVORITES, APPEARANCE }
+private enum class Page { HOME, FAVORITES, APPEARANCE, HOME_BUTTON }
 private enum class Island { COMPACT, EXPANDED, HIDDEN }
 
 @Composable
@@ -179,11 +224,22 @@ private fun Launcher(
     openApp: (TvApp) -> Unit,
     chooseWallpaper: () -> Unit,
     clearWallpaper: () -> Unit,
+    redirectActive: Boolean,
+    homeRequests: Int,
+    enableRedirect: () -> Unit,
+    openAccessibility: () -> Unit,
     openHomeSettings: () -> Unit,
+    returnToGoogleTv: () -> Unit,
 ) {
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     var island by rememberSaveable { mutableStateOf(Island.COMPACT) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(homeRequests) {
+        if (homeRequests > 0) {
+            page = Page.HOME
+            if (island == Island.EXPANDED) island = Island.COMPACT
+        }
+    }
     var active by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LifecycleStartEffect(Unit) {
@@ -240,6 +296,7 @@ private fun Launcher(
                         Page.HOME -> "Isla"
                         Page.FAVORITES -> "Editar favoritos"
                         Page.APPEARANCE -> "Apariencia"
+                        Page.HOME_BUTTON -> "Botón Inicio"
                     },
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.displaySmall,
@@ -251,7 +308,7 @@ private fun Launcher(
                             page = Page.FAVORITES
                         }
                         Control("Apariencia") { page = Page.APPEARANCE }
-                        Control("App de Inicio", onClick = openHomeSettings)
+                        Control("Botón Inicio") { page = Page.HOME_BUTTON }
                     }
                 } else {
                     Control("Volver", Modifier.focusRequester(primaryFocus)) { page = Page.HOME }
@@ -382,6 +439,21 @@ private fun Launcher(
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Control("Elegir fondo") { chooseWallpaper() }
                         Control("Quitar fondo", enabled = wallpaper != null) { clearWallpaper() }
+                    }
+                }
+                Page.HOME_BUTTON -> Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Text(
+                        if (redirectActive) "Inicio abre Isla después de que aparece Google TV."
+                        else "Para abrir Isla con Inicio, activa Isla · Botón Inicio en Accesibilidad.",
+                        color = text,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (!redirectActive) Control("Activar redirección", onClick = enableRedirect)
+                        Control("Volver a Google TV", onClick = returnToGoogleTv)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Control("Accesibilidad", onClick = openAccessibility)
+                        Control("App predeterminada", onClick = openHomeSettings)
                     }
                 }
             }

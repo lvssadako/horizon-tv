@@ -58,6 +58,12 @@ internal class LauncherData(private val context: Context) {
     private val preferences = context.getSharedPreferences("isla", Context.MODE_PRIVATE)
     private val wallpaper = AtomicFile(File(context.filesDir, "wallpaper.jpg"))
 
+    var redirectHome: Boolean
+        get() = preferences.getBoolean("redirectHome", false)
+        set(enabled) {
+            preferences.edit().putBoolean("redirectHome", enabled).apply()
+        }
+
     fun read(): Settings {
         val storedFavorites = JSONArray(preferences.getString("favorites", "[]") ?: "[]")
         return Settings(
