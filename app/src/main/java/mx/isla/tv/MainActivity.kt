@@ -1,8 +1,10 @@
 package mx.isla.tv
 
 import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.provider.Settings.ACTION_HOME_SETTINGS
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -131,6 +133,15 @@ class MainActivity : ComponentActivity() {
                             backgroundImage = null
                         }
                     },
+                    openHomeSettings = {
+                        try {
+                            startActivity(Intent(ACTION_HOME_SETTINGS))
+                        } catch (_: ActivityNotFoundException) {
+                            notify("Esta TV no ofrece un selector de Inicio")
+                        } catch (_: SecurityException) {
+                            notify("La TV no permite abrir el selector de Inicio")
+                        }
+                    },
                 )
             }
         }
@@ -168,6 +179,7 @@ private fun Launcher(
     openApp: (TvApp) -> Unit,
     chooseWallpaper: () -> Unit,
     clearWallpaper: () -> Unit,
+    openHomeSettings: () -> Unit,
 ) {
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     var island by rememberSaveable { mutableStateOf(Island.COMPACT) }
@@ -239,6 +251,7 @@ private fun Launcher(
                             page = Page.FAVORITES
                         }
                         Control("Apariencia") { page = Page.APPEARANCE }
+                        Control("App de Inicio", onClick = openHomeSettings)
                     }
                 } else {
                     Control("Volver", Modifier.focusRequester(primaryFocus)) { page = Page.HOME }

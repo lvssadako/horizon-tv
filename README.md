@@ -1,6 +1,6 @@
 # Isla para Android TV
 
-Isla es un inicio en español con accesos a aplicaciones de TV, favoritos editables con el mando, temas, fondo local y un temporizador dentro de la isla. La APK de prueba se abre como una aplicación de Google TV.
+Isla es un inicio en español con accesos a aplicaciones de TV, favoritos editables con el mando, temas, fondo local y un temporizador dentro de la isla. Puedes abrir la APK desde las aplicaciones de Google TV y acceder al selector de Inicio del sistema desde Isla.
 
 ## Compilar en Windows
 
@@ -36,7 +36,8 @@ Usa como `ID_DEL_DISPOSITIVO` el valor mostrado por `adb devices -l`. También p
 - **Editar favoritos** permite seleccionar una app, añadirla, quitarla o moverla. Los cambios se guardan al momento.
 - **Temporizador** abre la isla y muestra las duraciones. **Ocultar isla** la repliega. Si el tiempo se acaba fuera de Isla, el aviso aparece cuando vuelves.
 - **Apariencia** permite elegir tema, tamaño de tarjeta y una imagen privada mediante el selector de archivos de la TV, si está disponible.
-- **Atrás** vuelve a la pantalla principal de Isla desde sus ajustes. El botón **Inicio** abre el Inicio predeterminado de Google TV.
+- **Atrás** vuelve a la pantalla principal de Isla desde sus ajustes.
+- **App de Inicio** abre el selector de apps de Inicio de Android. Elige **Google TV** allí para restaurar la selección original.
 
 ## Compatibilidad y alcance de la prueba
 
@@ -46,7 +47,10 @@ Usa como `ID_DEL_DISPOSITIVO` el valor mostrado por `adb devices -l`. También p
 - En la prueba del 5 de diciembre de 2026, la APK se instaló y abrió en la TCL. Con las teclas del mando enviadas por ADB, se abrió Configuración desde el catálogo, se recuperó el foco de su tarjeta al volver y se conservó el orden de los favoritos después de cerrar y abrir Isla.
 - El temporizador siguió contando al visitar Configuración y mostró «Tiempo cumplido» al reabrir Isla después del vencimiento.
 - El selector de imágenes se abrió desde Apariencia. Queda pendiente probar la selección y persistencia de una imagen concreta.
-- El botón Inicio abrió Google TV. El firmware ofrece una pantalla de selección de Inicio y la APK de esta etapa se registra como aplicación de TV.
-- Quedan para etapas posteriores la prueba de Inicio alternativo, las sesiones multimedia, la isla flotante, la exportación e importación y la APK personal de distribución.
+- La TCL muestra Isla en el selector de apps de Inicio y registra la selección. En la prueba con la tecla Inicio enviada por ADB, Google TV abrió desde Configuración aun con Isla seleccionada.
+- La consulta de Inicio devolvió a Google TV con prioridad 2 e Isla con prioridad 0. Android limita a 0 la prioridad de las apps sin privilegios. [Documentación de filtros de Android](https://developer.android.com/guide/topics/manifest/intent-filter-element#priority).
+- Tras reiniciar y volver a conectar la depuración inalámbrica, Isla seguía seleccionada en Android y la tecla Inicio seguía abriendo Google TV.
+- Se restauró **Google TV** desde **Isla → App de Inicio → Google TV**. La consulta de Inicio confirmó el cambio y la tecla Inicio volvió a abrir Google TV desde Configuración.
+- Quedan para etapas posteriores las sesiones multimedia, la isla flotante, la exportación e importación y la APK personal de distribución.
 
 Referencias oficiales: [ADB y depuración inalámbrica](https://developer.android.com/tools/adb), [compatibilidad del plugin de Android](https://developer.android.com/build/releases/agp-8-13-0-release-notes) y [Compose en TV](https://developer.android.com/training/tv/playback/compose).
