@@ -45,6 +45,7 @@ internal enum class Palette(val label: String, val background: Color, val accent
     LAGO("Lago", Color(0xFF0C2028), Color(0xFF80F0C5)),
     NOCHE("Noche", Color(0xFF131A34), Color(0xFFA6BDFF)),
     BRASA("Brasa", Color(0xFF2C191D), Color(0xFFFFBD9C)),
+    IRIS("Iris", Color(0xFF251B33), Color(0xFFE5B4FA)),
 }
 
 internal data class Settings(
@@ -53,6 +54,7 @@ internal data class Settings(
     val largeCards: Boolean = false,
     val timerEndMs: Long = 0,
     val transparentIsland: Boolean = false,
+    val accentHue: Int? = null,
 )
 
 internal class LauncherData(private val context: Context) {
@@ -75,6 +77,7 @@ internal class LauncherData(private val context: Context) {
             largeCards = preferences.getBoolean("largeCards", false),
             timerEndMs = preferences.getLong("timerEndMs", 0),
             transparentIsland = preferences.getBoolean("transparentIsland", false),
+            accentHue = preferences.getInt("accentHue", -1).takeIf { it in 0..359 },
         )
     }
 
@@ -85,6 +88,7 @@ internal class LauncherData(private val context: Context) {
             .putBoolean("largeCards", settings.largeCards)
             .putLong("timerEndMs", settings.timerEndMs)
             .putBoolean("transparentIsland", settings.transparentIsland)
+            .putInt("accentHue", settings.accentHue ?: -1)
             .apply()
     }
 

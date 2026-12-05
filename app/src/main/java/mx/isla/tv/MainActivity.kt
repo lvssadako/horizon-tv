@@ -17,6 +17,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,7 +54,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -64,7 +68,6 @@ import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Border
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import androidx.tv.material3.darkColorScheme
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -116,10 +119,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            MaterialTheme(colorScheme = darkColorScheme(primary = settings.palette.accent)) {
+            var previewHue by remember { mutableStateOf<Int?>(null) }
+            IslaTheme(settings.palette, previewHue ?: settings.accentHue) {
                 Launcher(
                     apps = apps,
                     settings = settings,
+                    previewHue = previewHue,
+                    onPreviewHue = { previewHue = it },
                     wallpaper = backgroundImage,
                     onSettings = {
                         settings = it
@@ -248,6 +254,8 @@ private enum class Island { COMPACT, EXPANDED, HIDDEN }
 private fun Launcher(
     apps: List<TvApp>?,
     settings: Settings,
+    previewHue: Int?,
+    onPreviewHue: (Int?) -> Unit,
     wallpaper: Bitmap?,
     onSettings: (Settings) -> Unit,
     openApp: (TvApp) -> Unit,
@@ -266,8 +274,10 @@ private fun Launcher(
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     var island by rememberSaveable { mutableStateOf(Island.COMPACT) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var returnFocus by rememberSaveable { mutableStateOf(Page.HOME) }
     LaunchedEffect(homeRequests) {
         if (homeRequests > 0) {
+            returnFocus = Page.HOME
             page = Page.HOME
             if (island == Island.EXPANDED) island = Island.COMPACT
         }
@@ -293,14 +303,18 @@ private fun Launcher(
             island == Island.EXPANDED -> island = Island.COMPACT
         }
     }
-    val accent = settings.palette.accent
-    val text = Color(0xFFF2F7F7)
-    val muted = Color(0xFFBAC9CD)
+    val colors = MaterialTheme.colorScheme
+    val accent = colors.primary
+    val text = colors.onSurface
+    val muted = colors.onSurfaceVariant
     val byId = remember(apps) { apps.orEmpty().associateBy(TvApp::id) }
     val favorites = settings.favorites.mapNotNull(byId::get)
     val otherApps = apps.orEmpty().filter { it.id !in settings.favorites }
     val primaryFocus = remember(page) { FocusRequester() }
     val timerFocus = remember(page) { FocusRequester() }
+    val appearanceFocus = remember { FocusRequester() }
+    val homeButtonFocus = remember { FocusRequester() }
+    val arrival = remember { Animatable(1f) }
     val remaining = ((settings.timerEndMs - now + 999) / 1000).coerceAtLeast(0)
     val timerLabel = when {
         settings.timerEndMs == 0L -> "Temporizador"
@@ -311,21 +325,22 @@ private fun Launcher(
     val mediaTitle = playing?.title ?: playing?.source
         ?: "Audio en reproducción".takeIf { mediaStatus.audioActive }
 
-    Box(
-        Modifier.fillMaxSize().background(
-            Brush.linearGradient(listOf(settings.palette.background, Color(0xFF080E15))),
-        ),
-    ) {
-        if (wallpaper != null) {
+    Box(Modifier.fillMaxSize()) {
+        if (wallpaper == null) {
+            IslaLandscape()
+        } else {
             Image(wallpaper.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(Color(0xCB080E15)))
+            Box(Modifier.fillMaxSize().background(colors.surface.copy(alpha = 0.74f)))
         }
         // Keep the initial focus target composed even when the app catalog is still loading.
         Column(
-            Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 28.dp),
+            Modifier.fillMaxSize().graphicsLayer {
+                translationY = (1f - arrival.value) * 9.dp.toPx()
+            }.padding(horizontal = 42.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IslaMark(Modifier.padding(end = 10.dp).size(29.dp))
                 Text(
                     when (page) {
                         Page.HOME -> "Isla"
@@ -340,13 +355,22 @@ private fun Launcher(
                 if (page == Page.HOME) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Control("Editar favoritos", Modifier.focusRequester(primaryFocus)) {
+                            returnFocus = Page.FAVORITES
                             page = Page.FAVORITES
                         }
-                        Control("Apariencia") { page = Page.APPEARANCE }
-                        Control("Botón Inicio") { page = Page.HOME_BUTTON }
+                        Control("Apariencia", Modifier.focusRequester(appearanceFocus)) {
+                            returnFocus = Page.APPEARANCE
+                            page = Page.APPEARANCE
+                        }
+                        Control("Botón Inicio", Modifier.focusRequester(homeButtonFocus)) {
+                            returnFocus = Page.HOME_BUTTON
+                            page = Page.HOME_BUTTON
+                        }
                     }
                 } else {
-                    Control("Volver", Modifier.focusRequester(primaryFocus)) { page = Page.HOME }
+                    Control("Volver", if (page == Page.APPEARANCE) Modifier else Modifier.focusRequester(primaryFocus)) {
+                        page = Page.HOME
+                    }
                 }
             }
 
@@ -358,15 +382,15 @@ private fun Launcher(
                     item("island") {
                         Column(
                             Modifier
-                                .animateContentSize()
+                                .animateContentSize(tween(220))
                                 .background(
-                                    if (settings.transparentIsland) Color.Transparent else Color(0xDB060B10),
+                                    if (settings.transparentIsland) Color.Transparent else colors.surface.copy(alpha = 0.92f),
                                     RoundedCornerShape(22.dp),
                                 )
                                 .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 IslandButton(
                                     label = if (island == Island.HIDDEN) "Mostrar isla" else mediaTitle ?: timerLabel,
                                     media = playing.takeUnless { island == Island.HIDDEN || island == Island.EXPANDED },
@@ -487,25 +511,10 @@ private fun Launcher(
                         )
                     }
                 }
-                Page.APPEARANCE -> Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Text("Tema · ${settings.palette.label}", color = text)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        for (palette in Palette.entries) {
-                            Control(palette.label) { onSettings(settings.copy(palette = palette)) }
-                        }
-                    }
-                    Control(if (settings.largeCards) "Usar tarjetas medianas" else "Usar tarjetas grandes") {
-                        onSettings(settings.copy(largeCards = !settings.largeCards))
-                    }
-                    Control(if (settings.transparentIsland) "Usar isla opaca" else "Usar isla transparente") {
-                        onSettings(settings.copy(transparentIsland = !settings.transparentIsland))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Control("Elegir fondo") { chooseWallpaper() }
-                        Control("Quitar fondo", enabled = wallpaper != null) { clearWallpaper() }
-                    }
-                    Control("Acceso multimedia", onClick = openMediaSettings)
-                }
+                Page.APPEARANCE -> Appearance(
+                    settings, onSettings, previewHue, onPreviewHue, primaryFocus, wallpaper != null,
+                    chooseWallpaper, clearWallpaper, openMediaSettings,
+                )
                 Page.HOME_BUTTON -> Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     Text(
                         if (redirectActive) "Inicio abre Isla después de que aparece Google TV."
@@ -525,8 +534,15 @@ private fun Launcher(
         }
     }
     LaunchedEffect(page) {
-        if (page == Page.HOME) timerFocus.requestFocus()
-        else primaryFocus.requestFocus()
+        val target = if (page != Page.HOME) primaryFocus else when (returnFocus) {
+            Page.APPEARANCE -> appearanceFocus
+            Page.HOME_BUTTON -> homeButtonFocus
+            Page.FAVORITES -> primaryFocus
+            Page.HOME -> timerFocus
+        }
+        target.requestFocus()
+        arrival.snapTo(0f)
+        arrival.animateTo(1f, tween(200))
     }
 }
 
@@ -543,11 +559,14 @@ private fun IslandButton(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(18.dp)
     Button(
         onClick = onClick,
         modifier = modifier,
         colors = controlColors(transparent),
-        border = controlBorder(transparent),
+        shape = ButtonDefaults.shape(shape = shape),
+        border = controlBorder(transparent, shape),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
         scale = ButtonDefaults.scale(focusedScale = 1.03f),
     ) {
         Row(
@@ -555,16 +574,20 @@ private fun IslandButton(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (media != null) {
-                MediaArtwork(media.artwork, 28, transparent)
+                MediaArtwork(media.artwork, 54, transparent)
             } else if (audioActive) {
                 Text("♪")
             }
             Column(Modifier.widthIn(max = 320.dp)) {
-                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (media != null) {
+                    Text("${media.source} · ${if (media.playing) "En reproducción" else "En pausa"}",
+                        style = MaterialTheme.typography.labelMedium)
+                }
+                Text(label, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (media?.artist != null) {
                     Text(
-                        if (!media.playing) "En pausa · ${media.source}" else media.artist ?: media.source,
-                        style = MaterialTheme.typography.labelSmall,
+                        media.artist,
+                        style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -600,12 +623,12 @@ private fun MediaDetails(
                 Text(
                     media.title ?: "Sin título disponible",
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color(0xFFF2F7F7),
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 media.artist?.let {
-                    Text(it, color = Color(0xFFBAC9CD), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -622,16 +645,14 @@ private fun MediaDetails(
 @Composable
 private fun MediaArtwork(artwork: Bitmap?, edge: Int, transparent: Boolean) {
     Box(
-        Modifier.size(edge.dp).background(
-            if (transparent) Color.Transparent else Color(0xFF233541),
-            RoundedCornerShape(6.dp),
-        ),
+        Modifier.size(edge.dp).clip(RoundedCornerShape(8.dp))
+            .background(if (transparent) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
         if (artwork != null) {
             Image(artwork.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
-            Text("♪", color = Color(0xFFF2F7F7))
+            Text("♪")
         }
     }
 }
@@ -645,30 +666,38 @@ private fun AppShelf(
     empty: @Composable () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge, color = Color(0xFFF2F7F7))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(15.dp).height(3.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(3.dp)))
+            Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+        }
         if (apps.isEmpty()) {
             empty()
         } else {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 5.dp),
             ) {
                 items(apps, key = TvApp::id) { app ->
+                    val shape = RoundedCornerShape(15.dp)
                     Button(
                         onClick = { onClick(app) },
                         modifier = Modifier.width(if (large) 172.dp else 134.dp)
                             .heightIn(min = if (large) 126.dp else 96.dp),
-                        shape = ButtonDefaults.shape(shape = RoundedCornerShape(18.dp)),
+                        shape = ButtonDefaults.shape(shape = shape),
                         colors = controlColors(),
-                        scale = ButtonDefaults.scale(focusedScale = 1.03f),
+                        border = controlBorder(false, shape),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                        scale = ButtonDefaults.scale(focusedScale = 1.04f),
                     ) {
                         Column(
                             Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                            horizontalAlignment = Alignment.Start,
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Image(app.icon.asImageBitmap(), null, Modifier.size(if (large) 52.dp else 38.dp))
-                            Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Image(app.icon.asImageBitmap(), null, Modifier.size(if (large) 52.dp else 38.dp)
+                                .clip(RoundedCornerShape(7.dp)))
+                            Text(app.label, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleSmall)
                         }
                     }
                 }
@@ -678,7 +707,7 @@ private fun AppShelf(
 }
 
 @Composable
-private fun Control(
+internal fun Control(
     label: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -699,18 +728,16 @@ private fun Control(
 
 @Composable
 private fun controlColors(transparent: Boolean = false) = ButtonDefaults.colors(
-    containerColor = if (transparent) Color.Transparent else Color(0xFF233541),
-    contentColor = Color(0xFFF2F7F7),
+    containerColor = if (transparent) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant,
+    contentColor = MaterialTheme.colorScheme.onSurface,
     focusedContainerColor = if (transparent) Color.Transparent else MaterialTheme.colorScheme.primary,
-    focusedContentColor = if (transparent) MaterialTheme.colorScheme.primary else Color(0xFF091915),
+    focusedContentColor = if (transparent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimary,
 )
 
 @Composable
-private fun controlBorder(transparent: Boolean) = if (transparent) {
+private fun controlBorder(transparent: Boolean, shape: RoundedCornerShape = RoundedCornerShape(50)) =
     ButtonDefaults.border(
-        border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.4f))),
-        focusedBorder = Border(BorderStroke(2.dp, MaterialTheme.colorScheme.primary)),
+        border = Border(BorderStroke(1.dp, if (transparent) Color.White.copy(alpha = 0.40f)
+            else MaterialTheme.colorScheme.border.copy(alpha = 0.55f)), shape = shape),
+        focusedBorder = Border(BorderStroke(2.dp, MaterialTheme.colorScheme.primary), shape = shape),
     )
-} else {
-    ButtonDefaults.border()
-}
