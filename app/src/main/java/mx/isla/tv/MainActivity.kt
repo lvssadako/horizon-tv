@@ -57,6 +57,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +77,45 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    private var online by mutableStateOf<android.graphics.drawable.Drawable?>(null)
+    private var wallpaperTone by mutableStateOf<Color?>(null)
+    private var videoVersion by mutableLongStateOf(0L)
+    private var onlineLoad: Job? = null
+
+    private fun loadOnline() {
+        onlineLoad?.cancel()
+        videoVersion = if (activeVideo().isFile) android.os.SystemClock.elapsedRealtimeNanos() else 0L
+        if (videoVersion != 0L) {
+            online = null
+            wallpaperTone = null
+            return
+        }
+        onlineLoad = lifecycleScope.launch {
+            val (image, tone) = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val bytes = onlineWallpaper().readFully()
+                        val drawable = decodeWallpaper(bytes, require4K = false)
+                        val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 16 }
+                        val frame = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                        val tone = frame?.let {
+                            try { backgroundTone(it) } finally { it.recycle() }
+                        }
+                        drawable to tone
+                    }.getOrDefault(null to null)
+            }
+            wallpaperTone = tone
+            online = image
+        }
+    }
+
+    private fun clearOnline() {
+        onlineLoad?.cancel()
+        activeVideo().delete()
+        videoVersion = 0L
+        wallpaperTone = null
+        onlineWallpaper().delete()
+        online = null
+    }
     private lateinit var data: LauncherData
     private var apps by mutableStateOf<List<TvApp>?>(null)
     private var settings by mutableStateOf(Settings())
@@ -93,6 +133,7 @@ class MainActivity : ComponentActivity() {
         data = LauncherData(applicationContext)
         mediaMonitor = MediaMonitor(applicationContext) { mediaStatus = it }
         settings = data.read()
+        loadOnline()
         redirectHome = data.redirectHome
         if (intent.action == ACTION_SHOW_ISLA_HOME) homeRequests++
         lifecycleScope.launch {
@@ -101,14 +142,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             val scope = rememberCoroutineScope()
             var savingWallpaper by remember { mutableStateOf(false) }
+            val library = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+                if (it.resultCode == RESULT_OK) loadOnline()
+            }
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
                 if (uri != null) {
                     savingWallpaper = true
                     scope.launch {
                         try {
                             backgroundImage = withContext(Dispatchers.IO) { data.saveWallpaper(uri) }
+                            clearOnline()
                         } catch (_: IllegalArgumentException) {
-                            notify("No se pudo leer esa imagen")
+                            notify("Elige una imagen horizontal de 3840 × 2160")
                         } catch (_: java.io.IOException) {
                             notify("No se pudo guardar el fondo")
                         } catch (_: SecurityException) {
@@ -120,13 +165,22 @@ class MainActivity : ComponentActivity() {
                 }
             }
             var previewHue by remember { mutableStateOf<Int?>(null) }
-            IslaTheme(settings.palette, previewHue ?: settings.accentHue) {
+            val localTone = remember(backgroundImage) { backgroundImage?.let(::backgroundTone) }
+            val activeTone = wallpaperTone ?: localTone.takeIf { online == null && videoVersion == 0L }
+            IslaTheme(settings.palette, previewHue ?: settings.accentHue, activeTone) {
+                val colors = MaterialTheme.colorScheme
                 Launcher(
                     apps = apps,
                     settings = settings,
                     previewHue = previewHue,
                     onPreviewHue = { previewHue = it },
                     wallpaper = backgroundImage,
+                    online = online, videoVersion = videoVersion,
+                    onVideoTone = { wallpaperTone = it },
+                    openLibrary = { library.launch(Intent(this, WallpaperLibrary::class.java)
+                        .putExtra("surface", colors.surface.toArgb())
+                        .putExtra("control", colors.surfaceVariant.toArgb())
+                        .putExtra("accent", colors.primary.toArgb())) },
                     onSettings = {
                         settings = it
                         data.save(it)
@@ -153,6 +207,7 @@ class MainActivity : ComponentActivity() {
                     clearWallpaper = {
                         if (!savingWallpaper) {
                             data.clearWallpaper()
+                            clearOnline()
                             backgroundImage = null
                         }
                     },
@@ -257,6 +312,9 @@ private fun Launcher(
     previewHue: Int?,
     onPreviewHue: (Int?) -> Unit,
     wallpaper: Bitmap?,
+    online: android.graphics.drawable.Drawable?, videoVersion: Long,
+    onVideoTone: (Color) -> Unit,
+    openLibrary: () -> Unit,
     onSettings: (Settings) -> Unit,
     openApp: (TvApp) -> Unit,
     chooseWallpaper: () -> Unit,
@@ -326,11 +384,31 @@ private fun Launcher(
         ?: "Audio en reproducción".takeIf { mediaStatus.audioActive }
 
     Box(Modifier.fillMaxSize()) {
-        if (wallpaper == null) {
-            IslaLandscape()
+        if (videoVersion != 0L) {
+            if (active) androidx.compose.runtime.key(videoVersion) {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { context -> WallpaperPlayer(context).apply {
+                        onWallpaperTone = onVideoTone
+                        playWallpaper(context.activeVideo())
+                    } },
+                    modifier = Modifier.fillMaxSize(), onRelease = { it.stopPlayback() }, update = {},
+                )
+            }
+        } else if (online != null) {
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = { android.widget.ImageView(it).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP } },
+                modifier = Modifier.fillMaxSize(),
+                update = { if (it.drawable !== online) it.setImageDrawable(online) },
+            )
+            androidx.compose.runtime.DisposableEffect(online, active) {
+                val animation = online as? android.graphics.drawable.Animatable
+                if (active) animation?.start() else animation?.stop()
+                onDispose { animation?.stop() }
+            }
+        } else if (wallpaper == null) {
+            IslaLandscape(moving = active && settings.animateContours)
         } else {
             Image(wallpaper.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(colors.surface.copy(alpha = 0.74f)))
         }
         // Keep the initial focus target composed even when the app catalog is still loading.
         Column(
@@ -512,8 +590,8 @@ private fun Launcher(
                     }
                 }
                 Page.APPEARANCE -> Appearance(
-                    settings, onSettings, previewHue, onPreviewHue, primaryFocus, wallpaper != null,
-                    chooseWallpaper, clearWallpaper, openMediaSettings,
+                    settings, onSettings, previewHue, onPreviewHue, primaryFocus, wallpaper != null || online != null || videoVersion != 0L,
+                    chooseWallpaper, clearWallpaper, openLibrary, openMediaSettings,
                 )
                 Page.HOME_BUTTON -> Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     Text(
@@ -679,15 +757,24 @@ private fun AppShelf(
             ) {
                 items(apps, key = TvApp::id) { app ->
                     val shape = RoundedCornerShape(15.dp)
+                    val colors = MaterialTheme.colorScheme
+                    val focusOutline = Border(BorderStroke(1.dp, colors.primary), shape = shape)
                     Button(
                         onClick = { onClick(app) },
                         modifier = Modifier.width(if (large) 172.dp else 134.dp)
                             .heightIn(min = if (large) 126.dp else 96.dp),
                         shape = ButtonDefaults.shape(shape = shape),
-                        colors = controlColors(),
-                        border = controlBorder(false, shape),
+                        colors = ButtonDefaults.colors(
+                            containerColor = Color.Transparent,
+                            focusedContainerColor = Color.Transparent,
+                            pressedContainerColor = Color.Transparent,
+                            contentColor = colors.onSurface,
+                            focusedContentColor = colors.onSurface,
+                            pressedContentColor = colors.onSurface,
+                        ),
+                        border = ButtonDefaults.border(focusedBorder = focusOutline, pressedBorder = focusOutline),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
-                        scale = ButtonDefaults.scale(focusedScale = 1.04f),
+                        scale = ButtonDefaults.scale(focusedScale = 1f),
                     ) {
                         Column(
                             Modifier.fillMaxWidth(),
@@ -697,7 +784,13 @@ private fun AppShelf(
                             Image(app.icon.asImageBitmap(), null, Modifier.size(if (large) 52.dp else 38.dp)
                                 .clip(RoundedCornerShape(7.dp)))
                             Text(app.label, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleSmall)
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    shadow = androidx.compose.ui.graphics.Shadow(
+                                        color = Color.Black,
+                                        offset = androidx.compose.ui.geometry.Offset(0f, 1f),
+                                        blurRadius = 5f,
+                                    ),
+                                ))
                         }
                     }
                 }
@@ -716,7 +809,8 @@ internal fun Control(
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier.focusProperties { canFocus = enabled },
+        modifier = modifier.focusProperties { canFocus = enabled }
+            .then(if (transparent) Modifier else Modifier.glassSheen(RoundedCornerShape(50))),
         enabled = enabled,
         colors = controlColors(transparent),
         border = controlBorder(transparent),
@@ -727,17 +821,17 @@ internal fun Control(
 }
 
 @Composable
-private fun controlColors(transparent: Boolean = false) = ButtonDefaults.colors(
-    containerColor = if (transparent) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant,
+internal fun controlColors(transparent: Boolean = false) = ButtonDefaults.colors(
+    containerColor = if (transparent) Color.Transparent else LocalGlassTint.current?.copy(alpha = 0.60f) ?: Color(0x70101419),
     contentColor = MaterialTheme.colorScheme.onSurface,
-    focusedContainerColor = if (transparent) Color.Transparent else MaterialTheme.colorScheme.primary,
-    focusedContentColor = if (transparent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimary,
+    focusedContainerColor = if (transparent) Color.Transparent else LocalGlassTint.current?.copy(alpha = 0.78f) ?: Color(0xAB101419),
+    focusedContentColor = MaterialTheme.colorScheme.onSurface,
 )
 
 @Composable
 private fun controlBorder(transparent: Boolean, shape: RoundedCornerShape = RoundedCornerShape(50)) =
     ButtonDefaults.border(
         border = Border(BorderStroke(1.dp, if (transparent) Color.White.copy(alpha = 0.40f)
-            else MaterialTheme.colorScheme.border.copy(alpha = 0.55f)), shape = shape),
+            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)), shape = shape),
         focusedBorder = Border(BorderStroke(2.dp, MaterialTheme.colorScheme.primary), shape = shape),
     )

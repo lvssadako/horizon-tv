@@ -1,6 +1,6 @@
-# Isla para Android TV
+# Horizon TV
 
-Isla es un inicio en español con accesos a aplicaciones de TV, favoritos editables con el mando, temas, fondo local y un temporizador dentro de la isla. Puedes abrir Isla desde **Tus apps** o mediante la redirección opcional del botón Inicio.
+Horizon TV es el proyecto del launcher Isla. Isla es un inicio en español con accesos a aplicaciones de TV, favoritos editables con el mando, temas, fondo local y un temporizador dentro de la isla. Puedes abrir Isla desde **Tus apps** o mediante la redirección opcional del botón Inicio.
 
 ## Compilar en Windows
 
@@ -37,8 +37,8 @@ Usa como `ID_DEL_DISPOSITIVO` el valor mostrado por `adb devices -l`. También p
 
 - **Editar favoritos** permite seleccionar una app, añadirla, quitarla o moverla. Los cambios se guardan al momento.
 - Pulsa **OK** en la isla para ver los controles multimedia y el temporizador. **Ocultar isla** la repliega. Si el tiempo se acaba fuera de Isla, el aviso aparece cuando vuelves.
-- En **Apariencia → Paleta**, pulsa **OK** sobre **Lago**, **Noche**, **Brasa** o **Iris**. El tema se aplica al relieve del fondo, las tarjetas, los botones y el foco del mando. La marca ✓ señala la paleta guardada.
-- En **Color de acento**, pulsa **OK** y usa **← / →** para probar tonos en pasos de 5°. **OK** guarda el color y **Atrás** cancela la prueba. Elegir la misma paleta de nuevo restaura su acento original.
+- En **Apariencia → Temas de color**, elige uno de los 12 temas predefinidos o **Automático**. El tema automático toma una muestra del fondo y adapta los controles y el contorno de foco. La marca ✓ señala el tema guardado.
+- En **Acento opcional**, pulsa **OK** y usa **← / →** para probar tonos en pasos de 5°. **OK** guarda el color y **Atrás** cancela la prueba. Elegir la misma paleta de nuevo restaura su acento original.
 - En **Inicio e isla** puedes elegir el tamaño de las tarjetas y una imagen privada mediante el selector de archivos de la TV, si está disponible. Al quitar la imagen, vuelve el fondo con curvas de nivel.
 - **Apariencia → Usar isla transparente** quita el relleno de la isla y de sus botones, conservando el borde de foco, el texto y la portada. **Usar isla opaca** recupera el estilo original. La elección se guarda al cerrar Isla.
 - **Atrás** vuelve a la pantalla principal de Isla desde sus ajustes.
@@ -46,6 +46,8 @@ Usa como `ID_DEL_DISPOSITIVO` el valor mostrado por `adb devices -l`. También p
 - **Botón Inicio → Volver a Google TV** pausa la redirección y abre el inicio de Google TV. Puedes quitar el acceso del servicio desde **Botón Inicio → Accesibilidad** y restaurar el rol de Inicio desde **Botón Inicio → App predeterminada**.
 
 ![Selector de paletas y acento en la TCL](docs/apariencia.png)
+
+En **Apariencia → Biblioteca de fondos**, busca por tema, personaje o juego. Se admiten fondos horizontales de exactamente **3840 × 2160** (hasta 32 MiB para imágenes y 160 MiB para videos). Wallhaven aporta imágenes de anime, juegos, paisajes y otras categorías. También se consultan Wikimedia Commons, GifCities y Sonic Wiki Zone. **Solo animados** limita la búsqueda a GIF y videos. MotionBGS y DesktopHut proporcionan videos. Al previsualizar uno, Isla lo descarga y comprueba las dimensiones de la pista antes de reproducirlo. Al aplicarlo se guarda en la TV y se reproduce en bucle y sin sonido mientras Isla está abierta. Isla comprueba las dimensiones declaradas al buscar y las dimensiones del archivo al abrir la vista previa. **Aplicar fondo** guarda el original en la TV. **Quitar fondo** recupera las curvas. La importación local también exige 3840 × 2160. Los fondos guardados en versiones anteriores siguen disponibles.
 
 El diseño toma como referencia el [selector de temas de Hyprdots](https://github.com/prasanthrangan/hyprdots/wiki). La capa visual de Isla usa un relieve propio que la TV tiñe al cambiar de color. En una prueba del editor con Spotify reproduciendo, Android registró 133 cuadros, 11 tardíos y una mediana de 17 ms por cuadro con la versión personal. La prueba incluyó mover el foco, aplicar paletas y previsualizar un acento.
 

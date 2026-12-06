@@ -16,11 +16,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.semantics.selected
@@ -34,6 +31,7 @@ internal fun Appearance(
     settings: Settings, onSettings: (Settings) -> Unit,
     previewHue: Int?, onPreview: (Int?) -> Unit, initialFocus: FocusRequester,
     hasWallpaper: Boolean, chooseWallpaper: () -> Unit, clearWallpaper: () -> Unit,
+    openLibrary: () -> Unit,
     openMediaSettings: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -42,8 +40,8 @@ internal fun Appearance(
         horizontalArrangement = Arrangement.spacedBy(28.dp),
     ) {
         Column(Modifier.weight(1.25f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Paleta", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
-            for (pair in Palette.entries.chunked(2)) {
+            Text("Temas de color", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
+            for (pair in Palette.entries.chunked(3)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     for (palette in pair) {
                         val active = palette == settings.palette
@@ -54,15 +52,24 @@ internal fun Appearance(
                             onSettings(settings.copy(palette = palette, accentHue = null))
                         }
                     }
+                    repeat(3 - pair.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-            HueEditor(settings, previewHue, onPreview) { onSettings(settings.copy(accentHue = it)) }
+            if (settings.palette != Palette.AUTOMATICO) {
+                HueEditor(settings, previewHue, onPreview) { onSettings(settings.copy(accentHue = it)) }
+            }
         }
         Column(
-            Modifier.weight(1f).background(colors.surface.copy(alpha = 0.9f), RoundedCornerShape(20.dp))
+            Modifier.weight(1f).background(Color(0x70101419), RoundedCornerShape(20.dp))
+                .glassSheen(RoundedCornerShape(20.dp))
                 .padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("Inicio e isla", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
+            if (!hasWallpaper) {
+                Control(if (settings.animateContours) "Detener curvas" else "Animar curvas") {
+                    onSettings(settings.copy(animateContours = !settings.animateContours))
+                }
+            }
             Control(if (settings.largeCards) "Usar tarjetas medianas" else "Usar tarjetas grandes") {
                 onSettings(settings.copy(largeCards = !settings.largeCards))
             }
@@ -70,6 +77,7 @@ internal fun Appearance(
                 onSettings(settings.copy(transparentIsland = !settings.transparentIsland))
             }
             Control("Elegir fondo", onClick = chooseWallpaper)
+            Control("Biblioteca de fondos", onClick = openLibrary)
             if (hasWallpaper) Control("Quitar fondo", onClick = clearWallpaper)
             Control("Acceso multimedia", onClick = openMediaSettings)
         }
@@ -79,11 +87,15 @@ internal fun Appearance(
 @Composable
 private fun PaletteTile(palette: Palette, active: Boolean, modifier: Modifier, apply: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
-    val surface = lerp(palette.background, palette.accent, 0.16f)
-    Button(onClick = apply, modifier = modifier.height(64.dp).semantics { selected = active },
+    val automaticActive = active && palette == Palette.AUTOMATICO
+    val colors = MaterialTheme.colorScheme
+    val surface = if (automaticActive) colors.surfaceVariant else palette.panel
+    val accent = if (automaticActive) colors.primary else palette.accent
+    val secondary = if (automaticActive) colors.onSurfaceVariant else palette.secondary
+    Button(onClick = apply, modifier = modifier.height(56.dp).semantics { selected = active },
         shape = ButtonDefaults.shape(shape = shape),
         border = ButtonDefaults.border(
-            border = Border(BorderStroke(1.dp, palette.accent.copy(alpha = if (active) 0.66f else 0.23f)), shape = shape),
+            border = Border(BorderStroke(1.dp, accent.copy(alpha = if (active) 0.66f else 0.23f)), shape = shape),
             focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = shape),
         ),
         colors = ButtonDefaults.colors(containerColor = surface, focusedContainerColor = surface,
@@ -91,17 +103,16 @@ private fun PaletteTile(palette: Palette, active: Boolean, modifier: Modifier, a
         scale = ButtonDefaults.scale(focusedScale = 1.025f), contentPadding = PaddingValues(0.dp),
     ) {
         Box(Modifier.fillMaxSize().clip(shape), contentAlignment = Alignment.CenterStart) {
-            Canvas(Modifier.fillMaxSize()) {
-                for (i in 1..7) {
-                    val r = size.height * i * 0.23f
-                    drawOval(palette.accent.copy(alpha = 0.26f),
-                        topLeft = Offset(size.width * 0.94f - r, -r * 0.62f),
-                        size = Size(r * 2, r * 1.65f), style = Stroke(1.dp.toPx()))
+            Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(palette.label, style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (color in listOf(palette.background, accent, secondary)) {
+                        Box(Modifier.size(width = 16.dp, height = 5.dp).background(color, RoundedCornerShape(4.dp)))
+                    }
                 }
             }
-            Text(palette.label, Modifier.padding(start = 14.dp), style = MaterialTheme.typography.titleMedium)
             if (active) Text("✓", Modifier.align(Alignment.BottomEnd).padding(end = 9.dp, bottom = 2.dp),
-                color = palette.accent)
+                color = accent)
         }
     }
 }
@@ -128,7 +139,7 @@ private fun HueEditor(settings: Settings, preview: Int?, onPreview: (Int?) -> Un
     val shape = RoundedCornerShape(12.dp)
     Button(
         onClick = { if (editing) finish(true) else editing = true },
-        modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.hasFocus && editing) finish(false) }
+        modifier = Modifier.fillMaxWidth().glassSheen(shape).onFocusChanged { if (!it.hasFocus && editing) finish(false) }
             .onPreviewKeyEvent { event ->
                 if (!editing || (event.key != Key.DirectionLeft && event.key != Key.DirectionRight)) {
                     return@onPreviewKeyEvent false
@@ -140,15 +151,14 @@ private fun HueEditor(settings: Settings, preview: Int?, onPreview: (Int?) -> Un
                 true
             },
         shape = ButtonDefaults.shape(shape = shape),
-        colors = ButtonDefaults.colors(containerColor = colors.surface, focusedContainerColor = colors.surface,
-            contentColor = colors.onSurface, focusedContentColor = colors.onSurface),
+        colors = controlColors(),
         border = ButtonDefaults.border(focusedBorder = Border(BorderStroke(2.dp, colors.primary), shape = shape)),
         scale = ButtonDefaults.scale(focusedScale = 1f),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Color de acento", style = MaterialTheme.typography.titleMedium)
+                Text("Acento opcional", style = MaterialTheme.typography.titleMedium)
                 Text(if (editing || settings.accentHue != null) "${value}°" else "Del tema", color = colors.primary)
             }
             Canvas(Modifier.fillMaxWidth().height(12.dp)) {

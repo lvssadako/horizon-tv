@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature android:name="android.software.leanback" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
@@ -40,6 +41,7 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/home_redirect_service" />
         </service>
+        <activity android:name=".WallpaperLibrary" android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
